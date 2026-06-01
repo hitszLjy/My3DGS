@@ -78,7 +78,7 @@ def strip_symmetric(sym):
 def build_rotation(r):
     norm = torch.sqrt(r[:,0]*r[:,0] + r[:,1]*r[:,1] + r[:,2]*r[:,2] + r[:,3]*r[:,3])
 
-    q = r / norm[:, None]
+    q = r / norm[:, None] #归一化为单位四元数
 
     R = torch.zeros((q.size(0), 3, 3), device='cuda')
 
@@ -86,7 +86,8 @@ def build_rotation(r):
     x = q[:, 1]
     y = q[:, 2]
     z = q[:, 3]
-
+    
+    #标准四元数，涉及旋转矩阵公式
     R[:, 0, 0] = 1 - 2 * (y*y + z*z)
     R[:, 0, 1] = 2 * (x*y - r*z)
     R[:, 0, 2] = 2 * (x*z + r*y)

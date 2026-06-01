@@ -122,3 +122,55 @@ if(args.resize):
             exit(exit_code)
 
 print("Done.")
+
+# Post-process: if original inputs had alpha channel, composite undistorted images
+# over a white background using the original alpha to avoid black-fill artifacts
+try:
+    from PIL import Image
+    PIL_AVAILABLE = True
+except Exception:
+    PIL_AVAILABLE = False
+
+if PIL_AVAILABLE:
+    inp_dir = os.path.join(args.source_path, 'input')
+    out_dir = os.path.join(args.source_path, 'images')
+    mask_dir = os.path.join(args.source_path, 'masks')
+    if os.path.isdir(inp_dir) and os.path.isdir(out_dir):
+        os.makedirs(mask_dir, exist_ok=True)
+        changed = 0
+        mask_changed = 0
+        for fname in sorted(os.listdir(out_dir)):
+            inp_path = os.path.join(inp_dir, fname)
+            out_path = os.path.join(out_dir, fname)
+            mask_path = os.path.join(mask_dir, fname)
+            if not os.path.isfile(inp_path) or not os.path.isfile(out_path):
+                continue
+            try:
+                src = Image.open(inp_path)
+            except Exception:
+                continue
+            # Only consider images that originally had alpha
+            if src.mode in ("RGBA", "LA") or (hasattr(src, 'getbands') and 'A' in src.getbands()):
+                try:
+                    dst = Image.open(out_path).convert('RGB')
+                    # get alpha from source and resize to dst
+                    alpha = src.convert('RGBA').split()[-1].resize(dst.size, resample=Image.BILINEAR).convert('L')
+                    # composite: use alpha to blend dst over white background
+                    white = Image.new('RGB', dst.size, (255,255,255))
+                    composed = Image.composite(dst, white, alpha)
+                    composed.save(out_path)
+                    alpha.save(mask_path)
+                    changed += 1
+                    mask_changed += 1
+                except Exception:
+                    # silently skip on any failure to avoid breaking the conversion
+                    continue
+        if changed > 0:
+            print(f"Post-processed {changed} undistorted images using original alpha (white background).")
+        if mask_changed > 0:
+            print(f"Saved {mask_changed} alpha masks to {mask_dir}.")
+        else:
+            # no files changed
+            pass
+else:
+    print('Pillow not available; skipped post-processing of undistorted images for alpha.')

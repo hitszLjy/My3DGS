@@ -10,15 +10,19 @@
 #
 
 from scene.cameras import Camera
+import torch
 import numpy as np
 from utils.graphics_utils import fov2focal
 from PIL import Image
 import cv2
+import os
 
 WARNED = False
 
 def loadCam(args, id, cam_info, resolution_scale, is_nerf_synthetic, is_test_dataset):
     image = Image.open(cam_info.image_path)
+    mask_path = os.path.join(args.source_path, "masks", os.path.basename(cam_info.image_path))
+    alpha_mask_image = Image.open(mask_path) if os.path.isfile(mask_path) else None
 
     if cam_info.depth_path != "":
         try:
@@ -60,11 +64,22 @@ def loadCam(args, id, cam_info, resolution_scale, is_nerf_synthetic, is_test_dat
         scale = float(global_down) * float(resolution_scale)
         resolution = (int(orig_w / scale), int(orig_h / scale))
 
-    return Camera(resolution, colmap_id=cam_info.uid, R=cam_info.R, T=cam_info.T, 
+    camera = Camera(resolution, colmap_id=cam_info.uid, R=cam_info.R, T=cam_info.T, 
                   FoVx=cam_info.FovX, FoVy=cam_info.FovY, depth_params=cam_info.depth_params,
                   image=image, invdepthmap=invdepthmap,
                   image_name=cam_info.image_name, uid=id, data_device=args.data_device,
                   train_test_exp=args.train_test_exp, is_test_dataset=is_test_dataset, is_test_view=cam_info.is_test)
+
+    if alpha_mask_image is not None:
+        resized_mask = alpha_mask_image.resize(resolution)
+        mask_tensor = torch.from_numpy(np.array(resized_mask)).float() / 255.0
+        if len(mask_tensor.shape) == 2:
+            mask_tensor = mask_tensor.unsqueeze(0)
+        else:
+            mask_tensor = mask_tensor[:1, ...]
+        camera.alpha_mask = mask_tensor.to(camera.data_device)
+
+    return camera
 
 def cameraList_from_camInfos(cam_infos, resolution_scale, args, is_nerf_synthetic, is_test_dataset):
     camera_list = []
